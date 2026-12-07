@@ -18,10 +18,10 @@
     "appId": "com.vzpyr.sclient",
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
     "productName": "SClient",
-    "electronVersion": "44.1.0+wvcus",
+    "electronVersion": "44.11.6+wvcus",
     "electronDownload": {
       "mirror": "https://github.com/castlabs/electron-releases/releases/download/",
-      "customDir": "v44.1.0+wvcus"
+      "customDir": "v44.11.6+wvcus"
     },
     "directories": {
       "buildResources": "icons"
@@ -99,7 +99,7 @@
   "license": "MIT",
   "type": "commonjs",
   "devDependencies": {
-    "electron": "github:castlabs/electron-releases#v44.1.0+wvcus",
+    "electron": "github:castlabs/electron-releases#v44.11.6+wvcus",
     "electron-builder": "^26.15.3",
     "prettier": "^3.9.6"
   },
