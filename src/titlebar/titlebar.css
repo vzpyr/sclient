@@ -14,7 +14,6 @@
   --sclient-text-sm: 12px;
 }
 
-body.theme-light,
 html.theme-light {
   --sclient-bg-surface: #ffffff;
   --sclient-text-main: #111111;
