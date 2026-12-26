@@ -44,30 +44,30 @@ function init({ ipcMain, win, scView }) {
   player.on("previous", () => sendToRenderer("previous"));
 
   player.on("seek", (offset) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send("mpris_command", {
-        action: "seek",
-        offsetMicros: offset,
-      });
-    }
+    const nextPos = Math.max(0, (getPositionOverride || 0) + offset);
+    getPositionOverride = nextPos;
+    sendToRenderer({
+      action: "seek",
+      offsetMicros: offset,
+    });
+    player.seeked(nextPos);
   });
 
   player.on("position", (args) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send("mpris_command", {
-        action: "setPosition",
-        positionMicros: args.position,
-      });
-    }
+    const nextPos = Math.max(0, args.position);
+    getPositionOverride = nextPos;
+    sendToRenderer({
+      action: "setPosition",
+      positionMicros: args.position,
+    });
+    player.seeked(nextPos);
   });
 
   player.on("volume", (volume) => {
-    if (win && !win.isDestroyed()) {
-      win.webContents.send("mpris_command", {
-        action: "volume",
-        volume,
-      });
-    }
+    sendToRenderer({
+      action: "volume",
+      volume,
+    });
   });
 
   ipcMain.on("mpris_update", (_e, data) => {
