@@ -126,12 +126,6 @@ async function pollPlayback() {
   }
 
   const songUrl = titleLink.href.split("?")[0];
-  const now = Date.now();
-
-  const media = getActiveMedia();
-  const position = media ? media.currentTime : 0;
-  const duration = media ? media.duration || 0 : 0;
-  const isPlaying = media ? !media.paused : false;
 
   let type = "tick";
   if (songUrl !== currentSongUrl) {
@@ -141,6 +135,12 @@ async function pollPlayback() {
   } else if (!currentTrackData) {
     currentTrackData = await fetchTrackData(songUrl);
   }
+
+  const now = Date.now();
+  const media = getActiveMedia();
+  const position = media ? media.currentTime : 0;
+  const duration = media ? media.duration || 0 : 0;
+  const isPlaying = media ? !media.paused : false;
 
   for (const cb of playbackListeners) {
     cb({

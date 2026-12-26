@@ -12,13 +12,83 @@ class MprisFeature extends Feature {
   constructor() {
     super();
     this.unsubscribePlayback = null;
+    this.boundMedia = null;
+    this.lastMeta = null;
+    this.handleMediaSeeked = null;
+    this.handleMediaState = null;
+  }
+
+  _bindMedia(media) {
+    if (this.boundMedia === media) return;
+    this._unbindMedia();
+    if (!media) return;
+    this.boundMedia = media;
+    this.handleMediaSeeked = () => {
+      window.postMessage(
+        {
+          source: "sclient-mpris-seeked",
+          data: {
+            position: media.currentTime || 0,
+            duration: media.duration || 0,
+            isPlaying: !media.paused,
+            rate: media.playbackRate || 1,
+          },
+        },
+        "*",
+      );
+    };
+    this.handleMediaState = () => {
+      if (!this.lastMeta) return;
+      window.postMessage(
+        {
+          source: "sclient-mpris-update",
+          data: {
+            ...this.lastMeta,
+            isPlaying: !media.paused,
+            position: media.currentTime || 0,
+            duration: media.duration || this.lastMeta.duration || 0,
+            volume: media.volume ?? 1,
+            rate: media.playbackRate || 1,
+          },
+        },
+        "*",
+      );
+    };
+    media.addEventListener("seeked", this.handleMediaSeeked);
+    media.addEventListener("play", this.handleMediaState);
+    media.addEventListener("pause", this.handleMediaState);
+    media.addEventListener("ratechange", this.handleMediaState);
+  }
+
+  _unbindMedia() {
+    const media = this.boundMedia;
+    if (media) {
+      if (this.handleMediaSeeked) {
+        media.removeEventListener("seeked", this.handleMediaSeeked);
+      }
+      if (this.handleMediaState) {
+        media.removeEventListener("play", this.handleMediaState);
+        media.removeEventListener("pause", this.handleMediaState);
+        media.removeEventListener("ratechange", this.handleMediaState);
+      }
+    }
+    this.boundMedia = null;
+    this.handleMediaSeeked = null;
+    this.handleMediaState = null;
   }
 
   init() {
     if (this.enabled) return;
     super.init();
     this.unsubscribePlayback = onPlaybackChange((evt) => {
-      if (evt.type === "none") return;
+      if (evt.type === "none") {
+        this._unbindMedia();
+        this.lastMeta = null;
+        return;
+      }
+
+      const media = getActiveMedia();
+      this._bindMedia(media);
 
       const artwork =
         evt.trackData && evt.trackData.artwork_url
@@ -27,18 +97,23 @@ class MprisFeature extends Feature {
               "-t500x500.$2",
             )
           : "";
+      const meta = {
+        title: evt.trackData ? evt.trackData.title : "",
+        artist: evt.trackData ? getArtistFromTrack(evt.trackData) : "",
+        artwork,
+        duration: evt.duration,
+        songUrl: evt.songUrl || "",
+      };
+      this.lastMeta = meta;
       window.postMessage(
         {
           source: "sclient-mpris-update",
           data: {
-            title: evt.trackData ? evt.trackData.title : "",
-            artist: evt.trackData ? getArtistFromTrack(evt.trackData) : "",
-            artwork,
+            ...meta,
             isPlaying: evt.isPlaying,
             position: evt.position,
-            duration: evt.duration,
-            songUrl: evt.songUrl || "",
-            volume: getActiveMedia()?.volume ?? 1,
+            volume: media?.volume ?? 1,
+            rate: media?.playbackRate || 1,
           },
         },
         "*",
@@ -59,6 +134,8 @@ class MprisFeature extends Feature {
   }
 
   destroy() {
+    this._unbindMedia();
+    this.lastMeta = null;
     if (this.unsubscribePlayback) {
       this.unsubscribePlayback();
       this.unsubscribePlayback = null;

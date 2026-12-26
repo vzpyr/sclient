@@ -128,6 +128,8 @@ window.addEventListener("message", (event) => {
     ipcRenderer.send("toggle_miniplayer");
   } else if (event.data && event.data.source === "sclient-mpris-update") {
     ipcRenderer.send("mpris_update", event.data.data);
+  } else if (event.data && event.data.source === "sclient-mpris-seeked") {
+    ipcRenderer.send("mpris_seeked", event.data.data);
   }
 });
 

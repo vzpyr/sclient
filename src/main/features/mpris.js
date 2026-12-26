@@ -1,7 +1,39 @@
 const Player = require("mpris-service");
 
 let player = null;
-let getPositionOverride = null;
+let positionAnchorMicros = 0;
+let positionAnchorAtMs = 0;
+let durationMicrosState = 0;
+let isPlayingState = false;
+let playbackRateState = 1;
+let lastMetadataKey = "";
+let lastVolume = null;
+
+function getCurrentPositionMicros() {
+  let pos = positionAnchorMicros;
+  if (isPlayingState && positionAnchorAtMs > 0) {
+    const elapsedMs = Date.now() - positionAnchorAtMs;
+    if (elapsedMs > 0) {
+      pos += Math.floor(elapsedMs * 1000 * playbackRateState);
+    }
+  }
+  if (pos < 0) pos = 0;
+  if (durationMicrosState > 0 && pos > durationMicrosState) {
+    pos = durationMicrosState;
+  }
+  return pos;
+}
+
+function setPositionAnchor(micros, playing, rate) {
+  const clamped = Math.max(0, Math.floor(micros || 0));
+  positionAnchorMicros =
+    durationMicrosState > 0 ? Math.min(clamped, durationMicrosState) : clamped;
+  positionAnchorAtMs = Date.now();
+  if (typeof playing === "boolean") isPlayingState = playing;
+  if (typeof rate === "number" && Number.isFinite(rate) && rate > 0) {
+    playbackRateState = rate;
+  }
+}
 
 function init({ ipcMain, win, scView }) {
   player = Player({
@@ -20,9 +52,7 @@ function init({ ipcMain, win, scView }) {
   player.canControl = true;
   player.playbackStatus = "Stopped";
 
-  player.getPosition = function () {
-    return getPositionOverride || 0;
-  };
+  player.getPosition = getCurrentPositionMicros;
 
   function sendToRenderer(action) {
     const target =
@@ -44,23 +74,23 @@ function init({ ipcMain, win, scView }) {
   player.on("previous", () => sendToRenderer("previous"));
 
   player.on("seek", (offset) => {
-    const nextPos = Math.max(0, (getPositionOverride || 0) + offset);
-    getPositionOverride = nextPos;
+    const nextPos = Math.max(0, getCurrentPositionMicros() + offset);
+    setPositionAnchor(nextPos);
     sendToRenderer({
       action: "seek",
       offsetMicros: offset,
     });
-    player.seeked(nextPos);
+    player.seeked(positionAnchorMicros);
   });
 
   player.on("position", (args) => {
     const nextPos = Math.max(0, args.position);
-    getPositionOverride = nextPos;
+    setPositionAnchor(nextPos);
     sendToRenderer({
       action: "setPosition",
       positionMicros: args.position,
     });
-    player.seeked(nextPos);
+    player.seeked(positionAnchorMicros);
   });
 
   player.on("volume", (volume) => {
@@ -70,29 +100,65 @@ function init({ ipcMain, win, scView }) {
     });
   });
 
+  ipcMain.on("mpris_seeked", (_e, data) => {
+    if (!player || !data) return;
+    if (typeof data.duration === "number" && data.duration >= 0) {
+      durationMicrosState = Math.floor(data.duration * 1000000);
+    }
+    const positionMicros = Math.floor((data.position || 0) * 1000000);
+    setPositionAnchor(positionMicros, data.isPlaying, data.rate);
+    player.seeked(positionAnchorMicros);
+  });
+
   ipcMain.on("mpris_update", (_e, data) => {
     if (!player) return;
 
-    const { title, artist, artwork, isPlaying, position, duration, songUrl } =
-      data;
+    const {
+      title,
+      artist,
+      artwork,
+      isPlaying,
+      position,
+      duration,
+      songUrl,
+      rate,
+    } = data;
 
-    player.playbackStatus = isPlaying ? "Playing" : "Paused";
+    const nextStatus = isPlaying ? "Playing" : "Paused";
+    if (player.playbackStatus !== nextStatus) {
+      player.playbackStatus = nextStatus;
+    }
+
+    const durationMicros = Math.floor((duration || 0) * 1000000);
+    durationMicrosState = durationMicros;
 
     const positionMicros = Math.floor((position || 0) * 1000000);
-    const durationMicros = Math.floor((duration || 0) * 1000000);
-    getPositionOverride = positionMicros;
+    setPositionAnchor(positionMicros, Boolean(isPlaying), rate);
+
+    const metadataKey = JSON.stringify([
+      durationMicros,
+      artwork || "",
+      title || "",
+      artist || "",
+      songUrl || "",
+    ]);
+    if (metadataKey !== lastMetadataKey) {
+      lastMetadataKey = metadataKey;
+      player.metadata = {
+        "mpris:trackid": player.objectPath("track/now"),
+        "mpris:length": durationMicros,
+        "mpris:artUrl": artwork || "",
+        "xesam:title": title || "",
+        "xesam:artist": [artist || ""],
+        "xesam:url": songUrl || "",
+      };
+    }
 
     const volume = data.volume != null ? data.volume : 1;
-
-    player.metadata = {
-      "mpris:trackid": player.objectPath("track/now"),
-      "mpris:length": durationMicros,
-      "mpris:artUrl": artwork || "",
-      "xesam:title": title || "",
-      "xesam:artist": [artist || ""],
-      "xesam:url": songUrl || "",
-    };
-    player.volume = volume;
+    if (volume !== lastVolume) {
+      lastVolume = volume;
+      player.volume = volume;
+    }
   });
 }
 
@@ -101,6 +167,13 @@ function stop() {
     player.playbackStatus = "Stopped";
     player = null;
   }
+  positionAnchorMicros = 0;
+  positionAnchorAtMs = 0;
+  durationMicrosState = 0;
+  isPlayingState = false;
+  playbackRateState = 1;
+  lastMetadataKey = "";
+  lastVolume = null;
 }
 
 function register({ ipcMain, win }) {
